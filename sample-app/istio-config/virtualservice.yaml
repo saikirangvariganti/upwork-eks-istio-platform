@@ -1,0 +1,68 @@
+################################################################################
+# Canary Deployment — 90% v1 / 10% v2
+################################################################################
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: echo-service
+  namespace: sample-app
+  labels:
+    app: echo-service
+    routing-strategy: canary
+spec:
+  hosts:
+    - echo-service
+    - "echo.upwork-platform.example.com"
+  gateways:
+    - echo-gateway
+    - mesh
+  http:
+    # Blue-green header-based routing: route to v2 if header present
+    - match:
+        - headers:
+            x-route-version:
+              exact: "v2"
+      route:
+        - destination:
+            host: echo-service
+            subset: v2
+            port:
+              number: 80
+      timeout: 10s
+      retries:
+        attempts: 3
+        perTryTimeout: 3s
+        retryOn: "5xx,reset,connect-failure"
+
+    # Canary weighted routing: 90/10 split
+    - route:
+        - destination:
+            host: echo-service
+            subset: v1
+            port:
+              number: 80
+          weight: 90
+        - destination:
+            host: echo-service
+            subset: v2
+            port:
+              number: 80
+          weight: 10
+      timeout: 10s
+      retries:
+        attempts: 3
+        perTryTimeout: 3s
+        retryOn: "5xx,reset,connect-failure"
+      fault:
+        # Optional: inject delay for chaos testing (disabled by default)
+        delay:
+          percentage:
+            value: 0
+          fixedDelay: 2s
+      corsPolicy:
+        allowOrigins:
+          - exact: "https://upwork.com"
+        allowMethods:
+          - GET
+          - POST
+        maxAge: "24h"

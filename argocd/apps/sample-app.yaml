@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sample-app
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: upwork-platform
+    tier: workload
+  annotations:
+    notifications.argoproj.io/subscribe.on-sync-succeeded.slack: platform-alerts
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: upwork-platform
+
+  source:
+    repoURL: https://github.com/saikirangvariganti/upwork-eks-istio-platform.git
+    targetRevision: main
+    path: sample-app
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sample-app
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m

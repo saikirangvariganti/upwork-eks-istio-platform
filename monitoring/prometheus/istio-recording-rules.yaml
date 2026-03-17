@@ -1,0 +1,103 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: istio-mesh-recording-rules
+  namespace: monitoring
+  labels:
+    app: prometheus
+    role: recording-rules
+    mesh: istio
+spec:
+  groups:
+    # ──────────────────────────────────────────────────────────────────────────
+    # Istio Request Metrics — Aggregated by service
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.request.metrics
+      interval: 30s
+      rules:
+        # Request rate per service (5m window)
+        - record: istio:request_total:rate5m
+          expr: |
+            sum(rate(istio_requests_total{reporter="destination"}[5m]))
+            by (destination_service_name, destination_service_namespace, response_code)
+
+        # Request duration p50
+        - record: istio:request_duration_seconds:p50
+          expr: |
+            histogram_quantile(0.50,
+              sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination"}[5m]))
+              by (destination_service_name, le)
+            ) / 1000
+
+        # Request duration p90
+        - record: istio:request_duration_seconds:p90
+          expr: |
+            histogram_quantile(0.90,
+              sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination"}[5m]))
+              by (destination_service_name, le)
+            ) / 1000
+
+        # Request duration p99
+        - record: istio:request_duration_seconds:p99
+          expr: |
+            histogram_quantile(0.99,
+              sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination"}[5m]))
+              by (destination_service_name, le)
+            ) / 1000
+
+        # Error rate (5xx) per service
+        - record: istio:request_error_rate:5m
+          expr: |
+            sum(rate(istio_requests_total{reporter="destination", response_code=~"5.."}[5m]))
+            by (destination_service_name)
+            /
+            sum(rate(istio_requests_total{reporter="destination"}[5m]))
+            by (destination_service_name)
+
+        # Success rate per service
+        - record: istio:request_success_rate:5m
+          expr: |
+            1 - (
+              sum(rate(istio_requests_total{reporter="destination", response_code=~"5.."}[5m]))
+              by (destination_service_name)
+              /
+              sum(rate(istio_requests_total{reporter="destination"}[5m]))
+              by (destination_service_name)
+            )
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # Istio TCP Metrics
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.tcp.metrics
+      interval: 30s
+      rules:
+        - record: istio:tcp_sent_bytes:rate5m
+          expr: |
+            sum(rate(istio_tcp_sent_bytes_total{reporter="destination"}[5m]))
+            by (destination_service_name)
+
+        - record: istio:tcp_received_bytes:rate5m
+          expr: |
+            sum(rate(istio_tcp_received_bytes_total{reporter="destination"}[5m]))
+            by (destination_service_name)
+
+        - record: istio:tcp_connections_opened:rate5m
+          expr: |
+            sum(rate(istio_tcp_connections_opened_total{reporter="destination"}[5m]))
+            by (destination_service_name)
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # Envoy Proxy Resource Metrics
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.proxy.metrics
+      interval: 60s
+      rules:
+        - record: istio:proxy_cpu_usage:avg
+          expr: |
+            avg(rate(container_cpu_usage_seconds_total{container="istio-proxy"}[5m]))
+            by (namespace, pod)
+
+        - record: istio:proxy_memory_usage:avg
+          expr: |
+            avg(container_memory_working_set_bytes{container="istio-proxy"})
+            by (namespace, pod)

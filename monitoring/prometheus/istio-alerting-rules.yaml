@@ -1,0 +1,147 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: istio-mesh-alerting-rules
+  namespace: monitoring
+  labels:
+    app: prometheus
+    role: alerting-rules
+    mesh: istio
+spec:
+  groups:
+    # ──────────────────────────────────────────────────────────────────────────
+    # SLO Breach Alerts
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.slo.alerts
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            istio:request_error_rate:5m > 0.05
+          for: 5m
+          labels:
+            severity: critical
+            team: platform-engineering
+          annotations:
+            summary: "High 5xx error rate on {{ $labels.destination_service_name }}"
+            description: |
+              Service {{ $labels.destination_service_name }} has a 5xx error rate
+              of {{ $value | humanizePercentage }} over the last 5 minutes.
+              SLO threshold: 5%. Current: {{ $value | humanizePercentage }}.
+            runbook_url: "https://wiki.internal/runbooks/high-error-rate"
+
+        - alert: HighP99Latency
+          expr: |
+            istio:request_duration_seconds:p99 > 2.0
+          for: 10m
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "P99 latency exceeds 2s on {{ $labels.destination_service_name }}"
+            description: |
+              Service {{ $labels.destination_service_name }} P99 latency is
+              {{ $value | humanizeDuration }}. SLO target: 2s.
+            runbook_url: "https://wiki.internal/runbooks/high-latency"
+
+        - alert: AvailabilitySLOBreach
+          expr: |
+            istio:request_success_rate:5m < 0.995
+          for: 15m
+          labels:
+            severity: critical
+            team: platform-engineering
+          annotations:
+            summary: "Availability SLO breach on {{ $labels.destination_service_name }}"
+            description: |
+              Service {{ $labels.destination_service_name }} availability is
+              {{ $value | humanizePercentage }}. SLO target: 99.5%.
+            runbook_url: "https://wiki.internal/runbooks/availability-slo"
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # Istio Control Plane Alerts
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.controlplane.alerts
+      rules:
+        - alert: IstiodDown
+          expr: |
+            absent(up{job="istiod"} == 1)
+          for: 3m
+          labels:
+            severity: critical
+            team: platform-engineering
+          annotations:
+            summary: "Istiod control plane is down"
+            description: "Istiod has been unreachable for more than 3 minutes."
+            runbook_url: "https://wiki.internal/runbooks/istiod-down"
+
+        - alert: PilotPushErrors
+          expr: |
+            sum(rate(pilot_xds_push_errors[5m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "Istiod is experiencing config push errors"
+            description: |
+              Pilot is failing to push configuration to proxies.
+              Error rate: {{ $value }}/s over 5 minutes.
+
+        - alert: SidecarInjectionFailure
+          expr: |
+            sum(rate(sidecar_injection_failure_total[5m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "Istio sidecar injection failures detected"
+            description: |
+              Sidecar injection is failing at {{ $value }}/s.
+              Check webhook configuration and istiod logs.
+
+        - alert: ProxyCertExpiringSoon
+          expr: |
+            (
+              min(envoy_server_days_until_first_cert_expiring) by (namespace, pod)
+            ) < 7
+          for: 1h
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "Envoy proxy certificate expiring within 7 days"
+            description: |
+              Pod {{ $labels.pod }} in namespace {{ $labels.namespace }}
+              has a certificate expiring in {{ $value }} days.
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # Resource Alerts
+    # ──────────────────────────────────────────────────────────────────────────
+    - name: istio.resource.alerts
+      rules:
+        - alert: ProxyHighMemory
+          expr: |
+            istio:proxy_memory_usage:avg > 256 * 1024 * 1024
+          for: 15m
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "Istio proxy high memory usage on {{ $labels.pod }}"
+            description: |
+              Envoy proxy on {{ $labels.pod }} in {{ $labels.namespace }}
+              is using {{ $value | humanize1024 }}B of memory.
+
+        - alert: ProxyHighCPU
+          expr: |
+            istio:proxy_cpu_usage:avg > 0.5
+          for: 15m
+          labels:
+            severity: warning
+            team: platform-engineering
+          annotations:
+            summary: "Istio proxy high CPU on {{ $labels.pod }}"
+            description: |
+              Envoy proxy on {{ $labels.pod }} is consuming
+              {{ $value | humanizePercentage }} CPU.

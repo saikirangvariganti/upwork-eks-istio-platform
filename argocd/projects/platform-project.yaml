@@ -1,0 +1,56 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: upwork-platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "Upwork Platform Engineering — EKS + Istio managed services"
+
+  # Source repositories allowed for this project
+  sourceRepos:
+    - "https://github.com/saikirangvariganti/upwork-eks-istio-platform.git"
+
+  # Allowed destination clusters and namespaces
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "istio-system"
+    - server: https://kubernetes.default.svc
+      namespace: "monitoring"
+    - server: https://kubernetes.default.svc
+      namespace: "sample-app"
+    - server: https://kubernetes.default.svc
+      namespace: "argocd"
+
+  # Cluster-scoped resources the project can manage
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: "networking.istio.io"
+      kind: "*"
+    - group: "security.istio.io"
+      kind: "*"
+
+  # Namespace-scoped resource restrictions
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+
+  # Roles for RBAC within the project
+  roles:
+    - name: platform-admin
+      description: "Full access to platform project"
+      policies:
+        - p, proj:upwork-platform:platform-admin, applications, *, upwork-platform/*, allow
+      groups:
+        - platform-engineering
+
+    - name: platform-viewer
+      description: "Read-only access to platform project"
+      policies:
+        - p, proj:upwork-platform:platform-viewer, applications, get, upwork-platform/*, allow
+      groups:
+        - developers

@@ -1,0 +1,38 @@
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: echo-service-mtls
+  namespace: sample-app
+spec:
+  selector:
+    matchLabels:
+      app: echo-service
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: echo-service-authz
+  namespace: sample-app
+spec:
+  selector:
+    matchLabels:
+      app: echo-service
+  action: ALLOW
+  rules:
+    # Allow traffic from within the mesh (any authenticated source)
+    - from:
+        - source:
+            principals: ["cluster.local/ns/sample-app/sa/*"]
+      to:
+        - operation:
+            methods: ["GET", "POST"]
+            paths: ["/*"]
+    # Allow traffic from istio-ingressgateway
+    - from:
+        - source:
+            principals: ["cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account"]
+      to:
+        - operation:
+            methods: ["GET"]

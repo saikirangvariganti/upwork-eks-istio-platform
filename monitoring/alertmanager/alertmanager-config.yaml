@@ -1,0 +1,134 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: platform-alerts
+  namespace: monitoring
+  labels:
+    app: alertmanager
+    team: platform-engineering
+spec:
+  route:
+    receiver: "platform-default"
+    groupBy:
+      - alertname
+      - severity
+      - namespace
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+
+    routes:
+      # Critical alerts -> PagerDuty + Slack
+      - matchers:
+          - name: severity
+            value: critical
+            matchType: "="
+        receiver: "platform-critical"
+        groupWait: 10s
+        repeatInterval: 1h
+        continue: false
+
+      # Warning alerts -> Slack only
+      - matchers:
+          - name: severity
+            value: warning
+            matchType: "="
+        receiver: "platform-warning"
+        groupWait: 1m
+        repeatInterval: 4h
+        continue: false
+
+      # Istiod-specific alerts -> dedicated channel
+      - matchers:
+          - name: alertname
+            value: "Istiod.*"
+            matchType: "=~"
+        receiver: "istio-oncall"
+        groupWait: 10s
+        repeatInterval: 30m
+
+  receivers:
+    - name: "platform-default"
+      slackConfigs:
+        - apiURL:
+            name: slack-webhook-secret
+            key: webhook-url
+          channel: "#platform-alerts"
+          sendResolved: true
+          title: |
+            [{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}
+          text: |
+            *Severity:* {{ .CommonLabels.severity }}
+            *Namespace:* {{ .CommonLabels.namespace }}
+            *Description:* {{ .CommonAnnotations.description }}
+            *Runbook:* {{ .CommonAnnotations.runbook_url }}
+
+    - name: "platform-critical"
+      pagerdutyConfigs:
+        - routingKey:
+            name: pagerduty-secret
+            key: routing-key
+          severity: critical
+          description: |
+            {{ .CommonLabels.alertname }}: {{ .CommonAnnotations.summary }}
+          details:
+            - key: namespace
+              value: "{{ .CommonLabels.namespace }}"
+            - key: service
+              value: "{{ .CommonLabels.destination_service_name }}"
+      slackConfigs:
+        - apiURL:
+            name: slack-webhook-secret
+            key: webhook-url
+          channel: "#platform-critical"
+          sendResolved: true
+          color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+          title: |
+            :rotating_light: [CRITICAL] {{ .CommonLabels.alertname }}
+          text: |
+            *Service:* {{ .CommonLabels.destination_service_name }}
+            *Description:* {{ .CommonAnnotations.description }}
+            *Runbook:* {{ .CommonAnnotations.runbook_url }}
+
+    - name: "platform-warning"
+      slackConfigs:
+        - apiURL:
+            name: slack-webhook-secret
+            key: webhook-url
+          channel: "#platform-alerts"
+          sendResolved: true
+          color: warning
+          title: |
+            [WARNING] {{ .CommonLabels.alertname }}
+          text: |
+            *Description:* {{ .CommonAnnotations.description }}
+
+    - name: "istio-oncall"
+      slackConfigs:
+        - apiURL:
+            name: slack-webhook-secret
+            key: webhook-url
+          channel: "#istio-oncall"
+          sendResolved: true
+          title: |
+            [ISTIO] {{ .CommonLabels.alertname }}
+          text: |
+            *Description:* {{ .CommonAnnotations.description }}
+      pagerdutyConfigs:
+        - routingKey:
+            name: pagerduty-secret
+            key: routing-key
+          severity: critical
+
+  inhibitRules:
+    # If IstiodDown is firing, suppress lower-severity Istio alerts
+    - sourceMatch:
+        - name: alertname
+          value: IstiodDown
+          matchType: "="
+      targetMatch:
+        - name: severity
+          value: warning
+          matchType: "="
+      equal:
+        - namespace

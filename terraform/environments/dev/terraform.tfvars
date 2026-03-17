@@ -1,0 +1,13 @@
+aws_region           = "us-west-2"
+environment          = "dev"
+cluster_name         = "upwork-platform"
+cluster_version      = "1.29"
+vpc_cidr             = "10.0.0.0/16"
+private_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
+public_subnet_cidrs  = ["10.0.101.0/24", "10.0.102.0/24"]
+node_instance_types  = ["m5.xlarge"]
+node_desired_size    = 3
+node_min_size        = 2
+node_max_size        = 6
+istio_version        = "1.21.0"
+enable_istio_ingress = true
